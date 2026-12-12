@@ -709,7 +709,7 @@ onUnmounted(stopPolling)
           <strong>{{ labelForStatus(result.status) }}</strong>
           <p>第 {{ result.attempt || 0 }} 次尝试 · {{ labelForPriority(result.priority) }}优先级</p>
           <p v-if="result.errorMessage" class="progress-error">{{ result.errorMessage }}</p>
-          <button v-if="result.status === 'FAILED'" class="secondary-button" type="button" :disabled="loading" @click="retryTask">重新排队</button>
+          <p v-if="result.status === 'FAILED'">原图已清理，请重新选择图片提交任务。</p>
         </div>
         <div v-else class="empty-state">
           <div class="empty-mark">◎</div>

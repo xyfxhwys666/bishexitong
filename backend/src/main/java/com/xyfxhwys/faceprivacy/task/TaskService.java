@@ -175,6 +175,15 @@ public class TaskService {
         return repository.save(task);
     }
 
+    public void recoverInterruptedTasks() {
+        repository.findAll().stream()
+                .filter(task -> "QUEUED".equals(task.getStatus()) || "PROCESSING".equals(task.getStatus()))
+                .forEach(task -> {
+                    task.fail("服务已重启，内存原图已清理，请重新上传图片");
+                    repository.save(task);
+                });
+    }
+
     public void assertAccess(ProcessingTask task, AuthSessionService.Session session) {
         if (!canAccess(task, session)) {
             throw new ForbiddenException("无权访问该任务");
