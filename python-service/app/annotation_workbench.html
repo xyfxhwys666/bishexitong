@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>人脸检测人工复核</title>
+<style>body{font:15px 'Microsoft YaHei',sans-serif;margin:24px;background:#f3f5f7;color:#20323a}main{max-width:1100px;margin:auto}button,input{padding:9px;margin:4px;border:1px solid #cad8db;border-radius:5px;background:white}button{cursor:pointer}canvas{display:block;width:100%;background:#ddd;touch-action:none}section{background:white;padding:16px;border-radius:8px;margin:14px 0}p{line-height:1.7}#status{color:#206e74}li{margin:5px}</style>
+<main><h1>人脸检测人工复核</h1><p>拖动绘制人工框，点击已有蓝框可删除。绿色虚线仅是模型预测；人工框从空白开始，避免将预测直接充当真值。请逐张检查后点击“确认本图”。所有图片仅在本地显示。</p>
+<section><button id="prev">上一张</button><button id="next">下一张</button><strong id="title"></strong><label><input id="predictions" type="checkbox" checked>显示预测框</label><button id="undo">撤销本图最后一框</button><button id="clear">清空本图草稿</button><button id="confirm">确认本图</button><button id="export">导出已确认标注</button><label>导入标注<input id="import" type="file" accept="application/json"></label><p id="status"></p></section>
+<section><canvas id="canvas"></canvas><p id="count"></p></section><section><h2>本次复核提示</h2><p>请按统一口径标出可辨认的可见人脸，遮挡或侧脸边界有争议时做好记录。确认空框表示人工检查后无目标；未确认图片不会导出。离开页面前请导出，重新打开后可导入继续。</p><p>蓝色：人工标注；绿色：模型预测。标注保存在当前页面内存中，刷新会丢失未导出的修改。</p></section></main>
+<script>
+const images=__DATASET__;
+let index=0,start=null,annotations={},drafts={},confirmed=new Set();
+const canvas=document.getElementById('canvas'),ctx=canvas.getContext('2d'),photo=new Image();
+const el=id=>document.getElementById(id);
+function boxes(){return drafts[images[index].id]??=[]}
+function draw(){ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(photo,0,0);ctx.lineWidth=Math.max(2,canvas.width/400);if(el('predictions').checked){ctx.strokeStyle='#16a34a';ctx.setLineDash([8,6]);for(const b of images[index].predictions)ctx.strokeRect(b.x,b.y,b.width,b.height)}ctx.setLineDash([]);ctx.strokeStyle='#1479ff';for(const b of boxes())ctx.strokeRect(b.x,b.y,b.width,b.height);el('count').textContent=`人工框 ${boxes().length} 个 · 模型预测 ${images[index].predictions.length} 个`;el('status').textContent=`已确认 ${confirmed.size}/${images.length} 张 · 当前${confirmed.has(images[index].id)?'已确认':'待复核'}`}
+function load(){const image=images[index];canvas.width=image.width;canvas.height=image.height;el('title').textContent=`${index+1}/${images.length} ${image.id}`;photo.onload=draw;photo.src=image.src}
+function point(event){const r=canvas.getBoundingClientRect();return{x:Math.max(0,Math.min(canvas.width,(event.clientX-r.left)*canvas.width/r.width)),y:Math.max(0,Math.min(canvas.height,(event.clientY-r.top)*canvas.height/r.height))}}
+function changed(){confirmed.delete(images[index].id);delete annotations[images[index].id];draw()}
+canvas.onpointerdown=e=>{start=point(e);canvas.setPointerCapture(e.pointerId)};
+canvas.onpointerup=e=>{if(!start)return;const end=point(e),x=Math.round(Math.min(start.x,end.x)),y=Math.round(Math.min(start.y,end.y)),width=Math.round(Math.abs(end.x-start.x)),height=Math.round(Math.abs(end.y-start.y));if(width>=5&&height>=5)boxes().push({x,y,width,height});else{const b=boxes();for(let i=b.length-1;i>=0;i--)if(end.x>=b[i].x&&end.x<=b[i].x+b[i].width&&end.y>=b[i].y&&end.y<=b[i].y+b[i].height){b.splice(i,1);break}}start=null;changed()};
+canvas.onpointercancel=()=>{start=null};
+el('prev').onclick=()=>{index=Math.max(0,index-1);load()};el('next').onclick=()=>{index=Math.min(images.length-1,index+1);load()};el('predictions').onchange=draw;
+el('undo').onclick=()=>{boxes().pop();changed()};el('clear').onclick=()=>{drafts[images[index].id]=[];changed()};
+el('confirm').onclick=()=>{annotations[images[index].id]=structuredClone(boxes());confirmed.add(images[index].id);draw()};
+el('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(annotations,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='annotations.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+el('import').onchange=async e=>{try{const data=JSON.parse(await e.target.files[0].text());if(!data||Array.isArray(data)||typeof data!=='object')throw Error();for(const [id,list]of Object.entries(data)){const image=images.find(i=>i.id===id);if(!image||!Array.isArray(list))throw Error();for(const b of list)if(!['x','y','width','height'].every(k=>Number.isFinite(b[k]))||b.x<0||b.y<0||b.width<=0||b.height<=0||b.x+b.width>image.width||b.y+b.height>image.height)throw Error()}annotations=data;drafts=structuredClone(data);confirmed=new Set(Object.keys(data));draw()}catch{alert('标注格式或坐标不合法，未导入')}};
+if(images.length)load();else el('status').textContent='无可用图片';
+</script></html>
