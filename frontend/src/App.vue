@@ -6,7 +6,7 @@ const auth = ref(null)
 const loginForm = ref({ username: 'student', password: 'student123' })
 const loginLoading = ref(false)
 const loginError = ref('')
-const strategy = ref('mosaic')
+const strategy = ref('auto')
 const privacyLevel = ref('standard')
 const priority = ref('normal')
 const loading = ref(false)
@@ -17,6 +17,11 @@ const historyLoading = ref(false)
 const auditLogs = ref([])
 const auditLoading = ref(false)
 const comparisonResults = ref([])
+const batchResults = ref([])
+const batchProgress = computed(() => {
+  const done = batchResults.value.filter(task => ['COMPLETED', 'FAILED'].includes(task.status)).length
+  return { done, total: batchResults.value.length }
+})
 const statistics = ref({
   total: 0,
   completed: 0,
@@ -111,10 +116,12 @@ const comparisonSummary = computed(() => {
 })
 
 function onFileChange(event) {
+  stopPolling()
   files.value = Array.from(event.target.files || []).slice(0, 20)
   error.value = ''
   result.value = null
   comparisonResults.value = []
+  batchResults.value = []
 }
 
 function labelForStrategy(value) {
@@ -170,6 +177,9 @@ function clearAuth() {
   history.value = []
   result.value = null
   comparisonResults.value = []
+  batchResults.value = []
+  auditLogs.value = []
+  files.value = []
 }
 
 async function apiFetch(input, options = {}) {
@@ -319,6 +329,7 @@ async function pollTasks() {
     if (pollingMode.value === 'comparison') {
       comparisonResults.value = tasks
     }
+    if (pollingMode.value === 'batch') batchResults.value = tasks
     if (tasks[0]) result.value = tasks[0]
     await loadHistory()
     if (tasks.every((task) => ['COMPLETED', 'FAILED'].includes(task.status))) stopPolling()
@@ -496,7 +507,8 @@ async function processImage() {
     result.value = tasks[0]
     await loadHistory()
     await loadAuditLogs()
-    startPolling(tasks.map((task) => task.id))
+    batchResults.value = isBatch ? tasks : []
+    startPolling(tasks.map((task) => task.id), isBatch ? 'batch' : 'single')
   } catch (err) {
     error.value = err.message || '处理失败，请检查后端和 Python 服务是否启动'
   } finally {
@@ -703,6 +715,23 @@ onUnmounted(stopPolling)
           <div class="empty-mark">◎</div>
           <p>处理完成后，结果图和评价指标会显示在这里</p>
         </div>
+      </div>
+    </section>
+
+    <section v-if="batchResults.length" class="comparison-section">
+      <div class="comparison-heading">
+        <div><div class="section-label">批量处理</div><h2>批次进度 {{ batchProgress.done }} / {{ batchProgress.total }}</h2>
+          <p>每张图片独立处理；完成后点击查看结果或下载，部分失败不会隐藏其他结果。</p></div>
+      </div>
+      <progress :value="batchProgress.done" :max="batchProgress.total" style="width:100%;margin-top:16px"></progress>
+      <div class="comparison-grid">
+        <article v-for="task in batchResults" :key="task.id" class="comparison-card">
+          <div class="comparison-card-heading"><strong>{{ task.originalFilename }}</strong><span class="mini-status">{{ labelForStatus(task.status) }}</span></div>
+          <div v-if="task.imageBase64" class="comparison-image"><img :src="`data:image/jpeg;base64,${task.imageBase64}`" alt="批量脱敏结果" /></div>
+          <p>{{ task.faceCount == null ? '等待检测' : `已处理 ${task.faceCount} 张人脸` }}</p>
+          <p v-if="task.errorMessage" class="error-message">{{ task.errorMessage }}</p>
+          <button class="secondary-button" @click="result = task">查看此任务</button>
+        </article>
       </div>
     </section>
 

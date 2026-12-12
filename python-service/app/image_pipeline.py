@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 import cv2
 import mediapipe as mp
@@ -16,6 +17,7 @@ from mediapipe.tasks.python import vision
 
 STRATEGIES = {"blur", "mosaic", "cover"}
 PRIVACY_LEVELS = {"light", "standard", "strict"}
+_DETECTOR_LOCK = Lock()
 
 
 def _default_model_path() -> Path:
@@ -63,7 +65,8 @@ def _face_detector() -> vision.FaceDetector:
 def _detect_faces_once(image: np.ndarray) -> list[FaceRegion]:
     height, width = image.shape[:2]
     rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-    result = _face_detector().detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
+    with _DETECTOR_LOCK:
+        result = _face_detector().detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
 
     regions: list[FaceRegion] = []
     for detection in result.detections or []:
@@ -78,28 +81,47 @@ def _detect_faces_once(image: np.ndarray) -> list[FaceRegion]:
     return regions
 
 
+def merge_face_regions(regions: list[FaceRegion]) -> list[FaceRegion]:
+    """Suppress overlapping detections from full-image and tile passes."""
+    kept: list[FaceRegion] = []
+    for candidate in sorted(regions, key=lambda face: face.score, reverse=True):
+        duplicate = False
+        for face in kept:
+            intersection = max(0, min(face.x + face.width, candidate.x + candidate.width) - max(face.x, candidate.x)) * max(
+                0, min(face.y + face.height, candidate.y + candidate.height) - max(face.y, candidate.y)
+            )
+            area_a, area_b = face.width * face.height, candidate.width * candidate.height
+            iou = intersection / max(1, area_a + area_b - intersection)
+            containment = intersection / max(1, min(area_a, area_b))
+            if iou >= 0.35 or containment >= 0.8:
+                duplicate = True
+                break
+        if not duplicate:
+            kept.append(candidate)
+    return sorted(kept, key=lambda face: (face.y, face.x))
+
+
 def detect_faces(image: np.ndarray) -> list[FaceRegion]:
     regions = _detect_faces_once(image)
-    if regions:
-        return regions
-
-    # Short-range BlazeFace is sensitive to very small faces. A bounded upscale
-    # keeps ordinary group photos usable without making large images expensive.
     height, width = image.shape[:2]
     scale = min(2.5, 1800 / max(height, width))
-    if scale <= 1.0:
-        return []
-    enlarged = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-    return [
-        FaceRegion(
-            int(face.x / scale),
-            int(face.y / scale),
-            max(1, int(face.width / scale)),
-            max(1, int(face.height / scale)),
-            face.score,
-        )
-        for face in _detect_faces_once(enlarged)
-    ]
+    if scale > 1.0:
+        enlarged = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        regions.extend(FaceRegion(
+            int(face.x / scale), int(face.y / scale),
+            max(1, int(face.width / scale)), max(1, int(face.height / scale)), face.score,
+        ) for face in _detect_faces_once(enlarged))
+    # Always inspect overlapping tiles, even if a foreground face was already found.
+    # Nine bounded passes increase the effective size of background faces.
+    if min(height, width) >= 240:
+        tile_w, tile_h = max(1, int(width * 0.6)), max(1, int(height * 0.6))
+        for top in sorted({0, (height - tile_h) // 2, height - tile_h}):
+            for left in sorted({0, (width - tile_w) // 2, width - tile_w}):
+                tile = image[top:top + tile_h, left:left + tile_w]
+                regions.extend(FaceRegion(
+                    face.x + left, face.y + top, face.width, face.height, face.score,
+                ) for face in _detect_faces_once(tile))
+    return merge_face_regions(regions)
 
 
 def _expanded(
