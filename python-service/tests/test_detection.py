@@ -13,6 +13,9 @@ class DetectionTests(unittest.TestCase):
 
         def detector(image):
             calls.append(image.shape)
+            if image.shape[0] < 200 and image.shape[1] < 200:
+                return [FaceRegion(image.shape[1]//4, image.shape[0]//4,
+                                   image.shape[1]//2, image.shape[0]//2, .9)]
             if len(calls) == 1:
                 return [FaceRegion(20, 20, 60, 60, .95)]
             if len(calls) == 3:

@@ -21,6 +21,20 @@ const batchResults = ref([])
 const previews = ref([])
 const originalImage = ref('')
 const detailMode = ref(false)
+const lightbox = ref(null)
+const zoom = ref(1)
+const processingSeconds = ref(0)
+let activityTimer = null
+function enlarge(event) {
+  const target = event.target
+  if (target.tagName === 'IMG' && target.closest('.image-frame, .comparison-image, .upload-previews')) {
+    lightbox.value = { src: target.src, title: target.alt || '图片预览' }
+    zoom.value = 1
+  }
+}
+function closePreview(event) {
+  if (!event || event.key === 'Escape') lightbox.value = null
+}
 const completedOriginals = new Map()
 
 function releasePreviews() {
@@ -386,6 +400,7 @@ function startPolling(ids, mode = 'single') {
   stopPolling()
   pollingIds.value = ids
   pollingMode.value = mode
+  processingSeconds.value = 0
   pollTasks()
   pollingTimer = window.setInterval(pollTasks, 900)
 }
@@ -568,12 +583,16 @@ async function processImage() {
   }
 }
 
-onMounted(async () => { await initializeAuth(); await routeTask(); window.addEventListener('hashchange', routeTask) })
-onUnmounted(() => { stopPolling(); releasePreviews(); window.removeEventListener('hashchange', routeTask) })
+onMounted(async () => { await initializeAuth(); await routeTask(); window.addEventListener('hashchange', routeTask); window.addEventListener('keydown', closePreview); activityTimer = window.setInterval(() => { if (pollingIds.value.length) processingSeconds.value++ }, 1000) })
+onUnmounted(() => { stopPolling(); releasePreviews(); window.clearInterval(activityTimer); window.removeEventListener('hashchange', routeTask); window.removeEventListener('keydown', closePreview) })
 </script>
 
 <template>
-  <div class="app-root">
+  <div class="app-root" @click="enlarge">
+    <div v-if="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="图片放大预览" @click.self="lightbox = null">
+      <div class="lightbox-toolbar"><strong>{{ lightbox.title }}</strong><button @click="zoom = Math.max(.5, zoom - .25)">缩小</button><button @click="zoom = Math.min(4, zoom + .25)">放大</button><button @click="zoom = 1">重置</button><button @click="lightbox = null">关闭 Esc</button></div>
+      <div class="lightbox-content"><img :src="lightbox.src" :alt="lightbox.title" :style="{ width: `${zoom * 90}%`, maxWidth: 'none' }"></div>
+    </div>
     <section v-if="!auth" class="login-screen">
       <div class="login-panel">
         <div class="brand-line">
@@ -765,7 +784,11 @@ onUnmounted(() => { stopPolling(); releasePreviews(); window.removeEventListener
           <div class="progress-mark" :class="result.status.toLowerCase()">{{ result.status === 'FAILED' ? '!' : '…' }}</div>
           <strong>{{ labelForStatus(result.status) }}</strong>
           <p>第 {{ result.attempt || 0 }} 次尝试 · {{ labelForPriority(result.priority) }}优先级</p>
-          <p v-if="result.strategy === 'auto' && result.status !== 'FAILED'">正在执行：检测人脸 → 分析场景 → 调用策略工具 → 评价结果。实际调用记录将在完成后显示。</p>
+          <div v-if="result.strategy === 'auto' && result.status !== 'FAILED'" class="agent-live" aria-live="polite">
+            <div class="agent-live-title"><i></i><strong>{{ result.status === 'QUEUED' ? '等待处理资源' : 'Agent 正在处理任务' }}</strong><span>{{ processingSeconds }} 秒</span></div>
+            <p>{{ result.status === 'QUEUED' ? '任务已加入队列，等待后台执行。' : '正在进行本地图像分析与受限工具调用，完成后将返回实际执行记录。' }}</p>
+            <div class="activity-shimmer"></div><small>当前显示任务状态与等待时间，不表示模型内部思维或具体工具的实时进度。</small>
+          </div>
           <p v-if="result.errorMessage" class="progress-error">{{ result.errorMessage }}</p>
           <p v-if="result.status === 'FAILED'">请重新选择图片提交任务。</p>
         </div>

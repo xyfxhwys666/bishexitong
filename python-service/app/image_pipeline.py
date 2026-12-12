@@ -142,7 +142,22 @@ def detect_faces(image: np.ndarray) -> list[FaceRegion]:
     gray = cv2.equalizeHist(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
     for x, y, w, h in cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=6, minSize=(24, 24)):
         regions.append(FaceRegion(int(x), int(y), int(w), int(h), .5))
-    return merge_face_regions(regions)
+    # Recheck candidate crops: large patterned clothing can trigger the short-range
+    # model when presented as a whole scene. A centered crop is a second view,
+    # not an independent accuracy guarantee.
+    verified = []
+    for face in merge_face_regions(regions):
+        pad = int(max(face.width, face.height) * .3)
+        left, top = max(0, face.x-pad), max(0, face.y-pad)
+        crop = image[top:min(height, face.y+face.height+pad), left:min(width, face.x+face.width+pad)]
+        if crop.size == 0:
+            continue
+        checks = _detect_faces_once(crop)
+        if any(abs((candidate.x + candidate.width/2 + left) - (face.x + face.width/2)) < face.width*.45
+               and abs((candidate.y + candidate.height/2 + top) - (face.y + face.height/2)) < face.height*.45
+               for candidate in checks):
+            verified.append(face)
+    return verified
 
 
 def _expanded(
@@ -165,13 +180,13 @@ def _expanded(
     return x1, y1, x2, y2
 
 
-def _blur(area: np.ndarray) -> np.ndarray:
-    kernel = max(15, int(min(area.shape[:2]) // 3) | 1)
-    return cv2.GaussianBlur(area, (kernel, kernel), 0)
+def _blur(area: np.ndarray, level: str = 'standard') -> np.ndarray:
+    sigma = max(6, min(area.shape[:2]) * {'light': .12, 'standard': .22, 'strict': .32}[level])
+    return cv2.GaussianBlur(area, (0, 0), sigma)
 
 
-def _mosaic(area: np.ndarray) -> np.ndarray:
-    block = max(8, min(area.shape[:2]) // 12)
+def _mosaic(area: np.ndarray, level: str = 'standard') -> np.ndarray:
+    block = max(8, min(area.shape[:2]) // {'light': 10, 'standard': 6, 'strict': 3}[level])
     small_w = max(1, area.shape[1] // block)
     small_h = max(1, area.shape[0] // block)
     small = cv2.resize(area, (small_w, small_h), interpolation=cv2.INTER_LINEAR)
@@ -193,9 +208,9 @@ def apply_strategy(
         x1, y1, x2, y2 = _expanded(face, output, privacy_level)
         area = output[y1:y2, x1:x2]
         if strategy == "blur":
-            output[y1:y2, x1:x2] = _blur(area)
+            output[y1:y2, x1:x2] = _blur(area, privacy_level)
         elif strategy == "mosaic":
-            output[y1:y2, x1:x2] = _mosaic(area)
+            output[y1:y2, x1:x2] = _mosaic(area, privacy_level)
         else:
             output[y1:y2, x1:x2] = (32, 32, 32)
     return output
