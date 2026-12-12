@@ -121,6 +121,17 @@ def detect_faces(image: np.ndarray) -> list[FaceRegion]:
                 regions.extend(FaceRegion(
                     face.x + left, face.y + top, face.width, face.height, face.score,
                 ) for face in _detect_faces_once(tile))
+    # A second, smaller tile scale targets distant faces in group photographs.
+    if min(height, width) >= 600:
+        side = max(180, min(height, width) // 3)
+        xs = sorted({round(i * (width - side) / 4) for i in range(5)})
+        ys = sorted({round(i * (height - side) / 4) for i in range(5)})
+        for top in ys:
+            for left in xs:
+                tile = image[top:top + side, left:left + side]
+                regions.extend(FaceRegion(
+                    face.x + left, face.y + top, face.width, face.height, face.score,
+                ) for face in _detect_faces_once(tile) if face.score >= 0.65)
     return merge_face_regions(regions)
 
 
