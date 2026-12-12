@@ -132,6 +132,16 @@ def detect_faces(image: np.ndarray) -> list[FaceRegion]:
                 regions.extend(FaceRegion(
                     face.x + left, face.y + top, face.width, face.height, face.score,
                 ) for face in _detect_faces_once(tile) if face.score >= 0.65)
+    # Complement short-range BlazeFace on medium frontal faces in wide scenes.
+    import shutil
+    cascade_path = _default_model_path().parent / 'haarcascade_frontalface_default.xml'
+    if not cascade_path.exists():
+        cascade_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(cv2.data.haarcascades) / 'haarcascade_frontalface_default.xml', cascade_path)
+    cascade = cv2.CascadeClassifier(str(cascade_path))
+    gray = cv2.equalizeHist(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
+    for x, y, w, h in cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=6, minSize=(24, 24)):
+        regions.append(FaceRegion(int(x), int(y), int(w), int(h), .5))
     return merge_face_regions(regions)
 
 

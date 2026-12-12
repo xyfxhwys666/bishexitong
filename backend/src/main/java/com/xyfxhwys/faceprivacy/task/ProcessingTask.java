@@ -21,6 +21,16 @@ public class ProcessingTask {
     @Column(nullable = false, length = 255)
     private String originalFilename;
 
+    @Lob
+    @Column(columnDefinition = "CLOB")
+    private String originalImageBase64;
+
+    public void retainOriginal(byte[] bytes) {
+        originalImageBase64 = java.util.Base64.getEncoder().encodeToString(bytes);
+    }
+
+    public String getOriginalImageBase64() { return originalImageBase64; }
+
     @Column(length = 64)
     private String ownerUsername;
 

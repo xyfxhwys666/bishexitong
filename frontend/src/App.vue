@@ -18,6 +18,26 @@ const auditLogs = ref([])
 const auditLoading = ref(false)
 const comparisonResults = ref([])
 const batchResults = ref([])
+const previews = ref([])
+const originalImage = ref('')
+const detailMode = ref(false)
+const completedOriginals = new Map()
+
+function releasePreviews() {
+  previews.value.forEach(item => URL.revokeObjectURL(item.url))
+  previews.value = []
+}
+
+function closeDetail() {
+  detailMode.value = false
+  window.location.hash = ''
+}
+
+async function routeTask() {
+  const match = window.location.hash.match(/^#task\/(\d+)$/)
+  if (match && auth.value) await openHistory({ id: Number(match[1]) }, false)
+  else detailMode.value = false
+}
 const batchProgress = computed(() => {
   const done = batchResults.value.filter(task => ['COMPLETED', 'FAILED'].includes(task.status)).length
   return { done, total: batchResults.value.length }
@@ -125,7 +145,10 @@ const comparisonSummary = computed(() => {
 
 function onFileChange(event) {
   stopPolling()
+  releasePreviews()
   files.value = Array.from(event.target.files || []).slice(0, 20)
+  previews.value = files.value.map(file => ({ name: file.name, url: URL.createObjectURL(file) }))
+  originalImage.value = previews.value[0]?.url || ''
   error.value = ''
   result.value = null
   comparisonResults.value = []
@@ -179,6 +202,10 @@ function auditActionLabel(value) {
 }
 
 function clearAuth() {
+  releasePreviews()
+  completedOriginals.clear()
+  originalImage.value = ''
+  detailMode.value = false
   auth.value = null
   sessionStorage.removeItem('facePrivacySession')
   stopPolling()
@@ -304,7 +331,7 @@ async function loadAuditLogs() {
   }
 }
 
-async function openHistory(task) {
+async function openHistory(task, navigate = true) {
   error.value = ''
   comparisonResults.value = []
   try {
@@ -312,6 +339,11 @@ async function openHistory(task) {
     const payload = await readResponse(response)
     if (!response.ok) throw new Error(payload.message || '任务详情加载失败')
     result.value = payload
+    const originalResponse = await apiFetch(`/api/v1/tasks/${task.id}/original`)
+    const original = originalResponse.ok ? await readResponse(originalResponse) : {}
+    originalImage.value = original.imageBase64 ? `data:image/jpeg;base64,${original.imageBase64}` : ''
+    detailMode.value = true
+    if (navigate) window.location.hash = `task/${task.id}`
     if (!['COMPLETED', 'FAILED'].includes(payload.status)) startPolling([payload.id])
   } catch (err) {
     error.value = err.message || '任务详情加载失败'
@@ -338,7 +370,10 @@ async function pollTasks() {
       comparisonResults.value = tasks
     }
     if (pollingMode.value === 'batch') batchResults.value = tasks
-    if (tasks[0]) result.value = tasks[0]
+    if (tasks[0]) {
+      result.value = tasks[0]
+      originalImage.value = completedOriginals.get(tasks[0].id) || originalImage.value
+    }
     await loadHistory()
     if (tasks.every((task) => ['COMPLETED', 'FAILED'].includes(task.status))) stopPolling()
   } catch (err) {
@@ -449,6 +484,14 @@ function downloadResult() {
   URL.revokeObjectURL(url)
 }
 
+function downloadOriginal() {
+  if (!originalImage.value) return
+  const link = document.createElement('a')
+  link.href = originalImage.value
+  link.download = result.value?.originalFilename || 'original-image'
+  link.click()
+}
+
 function openReport() {
   if (result.value?.status !== 'COMPLETED' || !resultImage.value) return
   const task = result.value
@@ -480,8 +523,8 @@ function openReport() {
       <tr><th>PSNR</th><td>${escapeHtml(Number(metrics.psnr).toFixed(4))} dB</td><th>SSIM</th><td>${escapeHtml(Number(metrics.ssim).toFixed(6))}</td></tr>
       <tr><th>人脸区域 PSNR</th><td>${metrics.faceRoiPsnr == null ? '—' : `${escapeHtml(Number(metrics.faceRoiPsnr).toFixed(4))} dB`}</td><th>人脸区域 SSIM</th><td>${metrics.faceRoiSsim == null ? '—' : escapeHtml(Number(metrics.faceRoiSsim).toFixed(6))}</td></tr>
       <tr><th>人脸区域占比</th><td>${metrics.faceAreaRatio == null ? '—' : `${(metrics.faceAreaRatio * 100).toFixed(2)}%`}</td><th>处理后检测数</th><td>${escapeHtml(evaluation.detectedFacesAfter ?? '—')}</td></tr>
-      <tr><th>检测抑制率</th><td>${evaluation.detectionSuppressionRate == null ? '—' : `${(evaluation.detectionSuppressionRate * 100).toFixed(2)}%`}</td><th>文件留存</th><td>仅保存脱敏结果</td></tr></tbody></table>
-      <h2>二、指标口径</h2><p class="note">PSNR 与 SSIM 用于衡量脱敏后的图像保真度；检测抑制率是基于固定人脸检测器的辅助对比指标，不等同于人脸识别准确率或隐私保护的充分证明。原始人脸图片仅在处理期间驻留内存，系统未将原图写入数据库。</p>
+      <tr><th>检测抑制率</th><td>${evaluation.detectionSuppressionRate == null ? '—' : `${(evaluation.detectionSuppressionRate * 100).toFixed(2)}%`}</td><th>文件留存</th><td>原图与脱敏结果供授权用户复核</td></tr></tbody></table>
+      <h2>二、指标口径</h2><p class="note">PSNR 与 SSIM 衡量图像保真度；检测抑制率是辅助指标，不等同于身份识别准确率或隐私安全证明。新任务留存原图与结果，供任务所有者和管理员复核。</p>
       ${traceRows ? `<h2>三、Agent 工具轨迹</h2><table class="trace"><thead><tr><th>步骤</th><th>工具</th><th>决策说明</th><th>观测结果</th></tr></thead><tbody>${traceRows}</tbody></table>` : ''}
       <div class="footer">本报告由人脸图像隐私脱敏与效果评估系统生成，适用于课程设计与实验记录。</div>
     </main></body></html>`)
@@ -512,6 +555,7 @@ async function processImage() {
     const payload = await readResponse(response)
     if (!response.ok) throw new Error(payload.detail || payload.message || '处理失败')
     const tasks = isBatch ? payload.tasks : [payload]
+    tasks.forEach((task, index) => completedOriginals.set(task.id, previews.value[index]?.url || ''))
     result.value = tasks[0]
     await loadHistory()
     await loadAuditLogs()
@@ -524,8 +568,8 @@ async function processImage() {
   }
 }
 
-onMounted(initializeAuth)
-onUnmounted(stopPolling)
+onMounted(async () => { await initializeAuth(); await routeTask(); window.addEventListener('hashchange', routeTask) })
+onUnmounted(() => { stopPolling(); releasePreviews(); window.removeEventListener('hashchange', routeTask) })
 </script>
 
 <template>
@@ -572,13 +616,14 @@ onUnmounted(stopPolling)
         <p class="subtitle">从人脸检测到策略决策，再到效果评估的智能处理工作台。</p>
       </div>
       <div class="topbar-actions">
-        <span class="status-chip"><i></i> 答辩演示模式</span>
+        <span class="status-chip"><i></i> 人脸隐私工作台</span>
         <span class="user-chip">{{ auth.username }} · {{ roleLabel(auth.role) }}</span>
         <button class="logout-button" type="button" @click="logout">退出登录</button>
       </div>
     </header>
 
-    <section class="overview-grid" aria-label="系统概览">
+    <button v-if="detailMode" class="secondary-button" @click="closeDetail">← 返回工作台</button>
+    <section v-if="!detailMode" class="overview-grid" aria-label="系统概览">
       <div class="overview-card accent">
         <span class="overview-label">累计任务</span>
         <strong>{{ statistics.total }}</strong>
@@ -607,7 +652,7 @@ onUnmounted(stopPolling)
     </section>
 
     <section class="workspace">
-      <div class="control-panel">
+      <div v-if="!detailMode" class="control-panel">
         <div class="panel-heading">
           <div>
             <div class="section-label">处理配置</div>
@@ -621,6 +666,8 @@ onUnmounted(stopPolling)
           <strong>{{ files.length ? `${files.length} 张图片已选择` : '选择人脸图片' }}</strong>
           <small>{{ files.length ? files.map((selectedFile) => selectedFile.name).join('、') : 'PNG、JPG 或 WebP，最多 20 张' }}</small>
         </label>
+
+        <div v-if="previews.length" class="upload-previews"><figure v-for="item in previews" :key="item.url"><img :src="item.url" :alt="item.name"><figcaption>{{ item.name }}</figcaption></figure></div>
 
         <div class="field-grid">
           <label>
@@ -659,7 +706,7 @@ onUnmounted(stopPolling)
           <span aria-hidden="true">↗</span>
         </button>
         <p v-if="error" class="error-message">{{ error }}</p>
-        <p class="helper">原图仅在处理期间驻留内存，不写入数据库；系统保存脱敏结果、指标和工具轨迹。</p>
+        <p class="helper">原图和脱敏图将保存在任务记录中，供本人及管理员复核对比。</p>
       </div>
 
       <div class="result-panel">
@@ -675,10 +722,11 @@ onUnmounted(stopPolling)
         </div>
 
         <div v-if="result?.status === 'COMPLETED'" class="result-content">
-          <div class="image-frame"><img :src="resultImage" alt="脱敏结果" /></div>
+          <div class="before-after"><figure><figcaption>原图</figcaption><div class="image-frame"><img v-if="originalImage" :src="originalImage" alt="原图"><p v-else>旧任务未留存原图</p></div></figure><figure><figcaption>处理结果</figcaption><div class="image-frame"><img :src="resultImage" alt="脱敏结果" /></div></figure></div>
           <div class="result-actions">
             <span class="file-name">{{ result.originalFilename }}</span>
             <div class="result-action-buttons">
+              <button v-if="originalImage" class="secondary-button" @click="downloadOriginal">下载原图</button>
               <button class="secondary-button" type="button" @click="openReport">打印/保存报告</button>
               <button class="secondary-button" type="button" @click="downloadResult">下载脱敏图</button>
             </div>
@@ -717,8 +765,9 @@ onUnmounted(stopPolling)
           <div class="progress-mark" :class="result.status.toLowerCase()">{{ result.status === 'FAILED' ? '!' : '…' }}</div>
           <strong>{{ labelForStatus(result.status) }}</strong>
           <p>第 {{ result.attempt || 0 }} 次尝试 · {{ labelForPriority(result.priority) }}优先级</p>
+          <p v-if="result.strategy === 'auto' && result.status !== 'FAILED'">正在执行：检测人脸 → 分析场景 → 调用策略工具 → 评价结果。实际调用记录将在完成后显示。</p>
           <p v-if="result.errorMessage" class="progress-error">{{ result.errorMessage }}</p>
-          <p v-if="result.status === 'FAILED'">原图已清理，请重新选择图片提交任务。</p>
+          <p v-if="result.status === 'FAILED'">请重新选择图片提交任务。</p>
         </div>
         <div v-else class="empty-state">
           <div class="empty-mark">◎</div>
@@ -727,8 +776,9 @@ onUnmounted(stopPolling)
       </div>
     </section>
 
-    <section v-if="batchResults.length" class="comparison-section">
+    <section v-if="batchResults.length && !detailMode" class="comparison-section">
       <div class="comparison-heading">
+        <button class="secondary-button" @click="batchResults = []; stopPolling()">关闭批次面板</button>
         <div><div class="section-label">批量处理</div><h2>批次进度 {{ batchProgress.done }} / {{ batchProgress.total }}</h2>
           <p>每张图片独立处理；完成后点击查看结果或下载，部分失败不会隐藏其他结果。</p></div>
       </div>
@@ -739,7 +789,7 @@ onUnmounted(stopPolling)
           <div v-if="task.imageBase64" class="comparison-image"><img :src="`data:image/jpeg;base64,${task.imageBase64}`" alt="批量脱敏结果" /></div>
           <p>{{ task.faceCount == null ? '等待检测' : `已处理 ${task.faceCount} 张人脸` }}</p>
           <p v-if="task.errorMessage" class="error-message">{{ task.errorMessage }}</p>
-          <button class="secondary-button" @click="result = task">查看此任务</button>
+          <button class="secondary-button" @click="openHistory(task)">查看此任务</button>
         </article>
       </div>
     </section>
@@ -789,7 +839,7 @@ onUnmounted(stopPolling)
       <p class="comparison-note">实验结论只描述本次固定输入和固定检测器下的观测结果，不将 PSNR、SSIM 或检测抑制率直接解释为人脸识别安全证明。</p>
     </section>
 
-    <section class="history-section">
+    <section v-if="!detailMode" class="history-section">
       <div class="history-heading">
         <div>
           <div class="section-label">任务记录</div>
@@ -860,7 +910,7 @@ onUnmounted(stopPolling)
         <div><strong>受限 ReAct 编排</strong><span>工具链和策略范围由系统控制，保证本地复现与失败兜底。</span></div>
         <div><strong>图像保真度评价</strong><span>PSNR、SSIM 反映处理前后视觉变化，不代表隐私安全强度。</span></div>
         <div><strong>辅助隐私指标</strong><span>检测抑制率用于固定检测器下的策略对比，不能替代人脸识别攻击实验。</span></div>
-        <div><strong>数据留存边界</strong><span>原图不入库，系统仅保存脱敏结果、任务指标和 Agent 轨迹。</span></div>
+        <div><strong>数据留存边界</strong><span>新任务保存原图及结果，详情仅供任务本人和管理员访问。</span></div>
       </div>
     </section>
   </main>

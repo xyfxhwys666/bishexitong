@@ -77,6 +77,8 @@ public class TaskQueueService {
             }
             String filename = file.getOriginalFilename() == null ? "upload.jpg" : file.getOriginalFilename();
             ProcessingTask task = taskService.createQueued(filename, strategy, privacyLevel, priority, ownerUsername);
+            task.retainOriginal(raw);
+            taskService.save(task);
             inputImages.put(task.getId(), raw);
             enqueue(task);
             return TaskSummary.from(task);

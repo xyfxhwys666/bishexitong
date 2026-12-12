@@ -99,6 +99,14 @@ public class TaskController {
         return taskService.find(id, authSessionService.require(request));
     }
 
+    @GetMapping("/{id}/original")
+    public java.util.Map<String, String> original(@PathVariable long id, HttpServletRequest request) {
+        var session = authSessionService.require(request);
+        var task = taskService.findEntity(id);
+        taskService.assertAccess(task, session);
+        return java.util.Map.of("imageBase64", task.getOriginalImageBase64() == null ? "" : task.getOriginalImageBase64());
+    }
+
     @PostMapping("/{id}/retry")
     public ResponseEntity<TaskSummary> retry(@PathVariable long id, HttpServletRequest request) {
         AuthSessionService.Session session = authSessionService.require(request);
