@@ -1,0 +1,31 @@
+# LangChain工具调用Agent接入
+
+## 运行配置
+
+在python-service虚拟环境安装可选依赖，然后设置环境变量并启动Python服务。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-agent.txt
+$env:AGENT_MODE = 'langchain'
+$env:AGENT_MODEL = '填写支持工具调用的模型名称'
+$env:AGENT_API_KEY = '在本机填写密钥，不提交到仓库'
+# 可选：兼容接口服务地址
+# $env:AGENT_BASE_URL = '服务商的兼容接口地址'
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+```
+
+前端选择Agent自动策略即可。未设置AGENT_MODE时继续使用规则；模型故障或决策不合法时执行规则兜底。实际模式和兜底标记写入agent_runtime轨迹，不将规则冒充模型决策。
+
+## 执行流程
+
+本地检测和质量统计后，LangChain create_agent组织语言模型工具调用循环。inspect_scene返回人数、尺寸和质量统计；evaluate_candidate从原始图像重新生成候选图，返回ROI指标；模型根据工具反馈输出最终策略和简短理由。程序校验最终策略确实经过评价，且严格等级只能选择遮挡。
+
+图片、base64、文件名和身份特征不进入模型消息。模型可接收场景统计；密钥从环境变量读取。工具轨迹是执行记录和简短决策理由，不是完整内部思维链。
+
+最多8层图执行递归，每次模型请求超时5秒，禁用客户端重试。18秒预算在工具/决策检查点检查，属于协作式预算而非可抢占的硬超时，实际总时间可能超过18秒；Java当前30秒请求超时也需在真实模型联调时观察。
+
+## 验证与论文
+
+运行python -m unittest discover -s tests。可选依赖未安装时模型集成测试跳过；安装后用脚本模型驱动真实LangChain工具循环。该测试仅检查框架和约束，不代表已验证外部模型的选择质量。正式论文应补充指定模型的在线调用、延迟、选择一致性、约束违反率、兜底率，并与规则基线比较。
+
+方法参考ReAct原文：https://arxiv.org/abs/2210.03629 。本实现使用工具调用形式组织观察与行动，不复现原论文所有任务或效果。

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from .image_pipeline import (
     PRIVACY_LEVELS,
     _build_result,
@@ -47,6 +49,23 @@ def process_with_agent(raw: bytes, privacy_level: str, started: float) -> dict:
     })
 
     selected, reason = _choose_strategy(len(faces), quality["level"], privacy_level)
+    if os.getenv('AGENT_MODE', 'rules') == 'langchain':
+        try:
+            from .model_agent import run_model_agent
+            selected, processed, tool_trace = run_model_agent(original, faces, quality, privacy_level)
+            trace.extend(tool_trace)
+            for index, step in enumerate(trace, 1):
+                step['step'] = index
+            trace.append(dict(step=len(trace) + 1, action='agent_runtime',
+                              thought='实际执行模式', observation={'mode': 'langchain', 'fallback': False}))
+            return _build_result(original, processed, faces, 'auto', selected, privacy_level, started, trace)
+        except Exception as exc:
+            # Do not include remote errors, URLs, or credentials in persisted traces.
+            trace.append(dict(step=len(trace) + 1, action='agent_runtime', thought='模型调用失败，执行规则兜底',
+                              observation={'mode': 'rules', 'fallback': True, 'errorType': type(exc).__name__}))
+    else:
+        trace.append(dict(step=len(trace) + 1, action='agent_runtime', thought='实际执行模式',
+                          observation={'mode': 'rules', 'fallback': False}))
     trace.append({
         "step": 3,
         "thought": "I will choose one strategy from the fixed policy set.",
@@ -77,4 +96,6 @@ def process_with_agent(raw: bytes, privacy_level: str, started: float) -> dict:
         "action": "evaluate_metrics",
         "observation": result["metrics"],
     })
+    for index, step in enumerate(trace, 1):
+        step['step'] = index
     return result
