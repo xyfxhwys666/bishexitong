@@ -8,6 +8,16 @@ from app.image_pipeline import FaceRegion
 
 
 class ModelAgentTests(unittest.TestCase):
+    def test_fenced_json_decision(self):
+        from app.model_agent import parse_decision
+        self.assertEqual(parse_decision('```json\n{"strategy":"cover"}\n```')['strategy'], 'cover')
+
+    def test_explanation_then_decision(self):
+        from app.model_agent import parse_decision
+        self.assertEqual(parse_decision('Use cover.\n{"strategy":"cover"}')['strategy'], 'cover')
+        with self.assertRaises(ValueError):
+            parse_decision('{"strategy":"cover"} trailing garbage')
+
     def test_real_langchain_loop_with_scripted_model(self):
         try:
             from langchain_core.language_models.fake_chat_models import GenericFakeChatModel

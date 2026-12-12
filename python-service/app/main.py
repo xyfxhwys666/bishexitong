@@ -1,6 +1,10 @@
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 import logging
 
+from .local_config import load_local_config
+
+load_local_config()
+
 from .image_pipeline import process_image
 
 app = FastAPI(title="Face Privacy Image Service", version="0.1.0")

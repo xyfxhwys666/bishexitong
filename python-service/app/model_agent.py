@@ -7,6 +7,28 @@ from typing import Literal
 from .image_pipeline import apply_strategy, face_region_metrics
 
 
+def parse_decision(content):
+    text = content.strip()
+    if text.startswith('```'):
+        lines = text.splitlines()
+        if len(lines) >= 3 and lines[-1].strip() == '```':
+            text = '\n'.join(lines[1:-1])
+    try:
+        decision = json.loads(text)
+    except json.JSONDecodeError:
+        # Some compatible models prepend a short explanation. Accept only one
+        # trailing JSON object; normal strategy/tool validation still applies.
+        start = text.find('{')
+        if start < 0:
+            raise ValueError('missing decision object')
+        decision, end = json.JSONDecoder().raw_decode(text[start:])
+        if text[start + end:].strip():
+            raise ValueError('unexpected text after decision')
+    if not isinstance(decision, dict):
+        raise ValueError('decision must be a JSON object')
+    return decision
+
+
 def run_model_agent(original, faces, quality, privacy_level):
     from langchain.agents import create_agent
     from langchain_core.tools import tool
@@ -55,7 +77,7 @@ def run_model_agent(original, faces, quality, privacy_level):
                             config={'recursion_limit': 8})
     if time.monotonic() > deadline:
         raise TimeoutError('agent budget exhausted')
-    decision = json.loads(response['messages'][-1].content)
+    decision = parse_decision(response['messages'][-1].content)
     selected = decision.get('strategy')
     if selected not in candidates or not any(step['action'] == 'inspect_scene' for step in trace):
         raise ValueError('agent must inspect and evaluate selected strategy')

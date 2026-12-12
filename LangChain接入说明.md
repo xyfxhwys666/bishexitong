@@ -1,5 +1,9 @@
 # LangChain工具调用Agent接入
 
+2026-12-12：DeepSeek deepseek-chat真实调用通过，inspect_scene、evaluate_candidate、model_decision均执行，agent_runtime记录mode=langchain、fallback=false。7个Python测试通过。单图联调不代表完整测试集效果。
+
+服务启动自动读取python-service/.env，系统环境变量优先。该文件已被Git忽略，切勿提交密钥。离线实验默认不读取它，避免批量测试意外产生模型费用。可用scripts/verify_agent.py对一张本地图片执行受限在线验证。
+
 ## 运行配置
 
 在python-service虚拟环境安装可选依赖，然后设置环境变量并启动Python服务。
