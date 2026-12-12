@@ -91,6 +91,14 @@ const agentTrace = computed(() => {
   }
 })
 
+const agentRuntime = computed(() => {
+  const runtime = agentTrace.value.find(step => step.action === 'agent_runtime')?.observation
+  if (!runtime) return null
+  if (runtime.fallback) return { label: '模型调用失败 · 已用规则兜底', detail: `失败类型：${runtime.errorType || '未知'}。当前结果由本地规则生成。` }
+  if (runtime.mode === 'langchain') return { label: '大模型工具调用完成', detail: '模型读取场景统计、调用候选评价工具后作出选择，原始图片留在本地。' }
+  return { label: '本地规则处理', detail: '按隐私等级和图像统计选择策略，本次未使用大模型决策。' }
+})
+
 const strategyUsage = computed(() => Object.entries(statistics.value.strategyCounts || {}).map(([key, value]) => ({
   key,
   label: labelForStrategy(key),
@@ -690,6 +698,7 @@ onUnmounted(stopPolling)
           </div>
           <p v-if="result.privacyEvaluation" class="privacy-note">检测器辅助指标：处理前 {{ result.faceCount }} 张，处理后 {{ result.privacyEvaluation.detectedFacesAfter }} 张。该指标用于对比实验，不等同于人脸识别准确率。</p>
           <div v-if="agentTrace.length" class="agent-trace">
+            <div v-if="agentRuntime" class="runtime-summary"><strong>{{ agentRuntime.label }}</strong><p>{{ agentRuntime.detail }}</p></div>
             <div class="agent-trace-heading">
               <span class="section-label">Agent 工具轨迹</span>
               <span>{{ agentTrace.length }} 步</span>
@@ -846,7 +855,7 @@ onUnmounted(stopPolling)
     </section>
 
     <section class="method-section">
-      <div class="section-label">答辩口径</div>
+      <div class="section-label">处理与指标说明</div>
       <div class="method-grid">
         <div><strong>受限 ReAct 编排</strong><span>工具链和策略范围由系统控制，保证本地复现与失败兜底。</span></div>
         <div><strong>图像保真度评价</strong><span>PSNR、SSIM 反映处理前后视觉变化，不代表隐私安全强度。</span></div>
