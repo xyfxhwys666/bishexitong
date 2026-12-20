@@ -21,6 +21,10 @@ body { margin: 0; min-width: 320px; }
 .agent-live p { margin:12px 0!important; line-height:1.6; }
 .agent-live small { color:#82918f; font-size:11px; line-height:1.6; display:block; }
 .activity-shimmer { height:4px; border-radius:4px; margin:12px 0; background:linear-gradient(90deg,#dcece8,#206e74,#dcece8); background-size:200% 100%; animation:activity 1.8s linear infinite; }
+.live-event-list { list-style:none; padding:0; margin:12px 0; display:grid; gap:8px; }
+.live-event-list li { display:grid; grid-template-columns:64px 1fr; gap:8px; align-items:start; padding:8px 10px; border-radius:6px; background:#fff; color:#45585b; font-size:12px; line-height:1.5; animation:event-in .22s ease-out; }
+.live-event-list li span { color:#879b99; font-variant-numeric:tabular-nums; font-size:10px; }
+@keyframes event-in { from { opacity:0; transform:translateY(4px) } to { opacity:1; transform:translateY(0) } }
 @keyframes activity { to { background-position:-200% 0; } }
 button, select, input { font: inherit; }
 

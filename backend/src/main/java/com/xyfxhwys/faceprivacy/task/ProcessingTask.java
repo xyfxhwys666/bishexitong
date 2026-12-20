@@ -34,6 +34,13 @@ public class ProcessingTask {
     @Column(length = 64)
     private String ownerUsername;
 
+    @Column(length = 64)
+    private String progressToken = java.util.UUID.randomUUID().toString();
+
+    @Lob
+    @Column(columnDefinition = "CLOB")
+    private String progressEvents = "[]";
+
     @Column(nullable = false, length = 20)
     private String strategy;
 
@@ -151,12 +158,16 @@ public class ProcessingTask {
     public void queueForRetry(String errorMessage) {
         this.status = "QUEUED";
         this.errorMessage = errorMessage;
+        this.progressEvents = "[]";
         this.updatedAt = Instant.now();
     }
 
     public Long getId() { return id; }
     public String getOriginalFilename() { return originalFilename; }
     public String getOwnerUsername() { return ownerUsername; }
+    public String getProgressToken() { return progressToken; }
+    public String getProgressEvents() { return progressEvents == null ? "[]" : progressEvents; }
+    public void setProgressEvents(String value) { this.progressEvents = value; }
     public String getStrategy() { return strategy; }
     public String getAppliedStrategy() { return appliedStrategy == null ? strategy : appliedStrategy; }
     public String getPrivacyLevel() { return privacyLevel; }

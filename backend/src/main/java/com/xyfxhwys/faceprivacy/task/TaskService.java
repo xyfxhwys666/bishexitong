@@ -63,7 +63,8 @@ public class TaskService {
     public void execute(ProcessingTask task, byte[] rawImage) {
         try {
             JsonNode result = objectMapper.readTree(
-                    pythonImageService.process(rawImage, task.getOriginalFilename(), task.getStrategy(), task.getPrivacyLevel())
+                    pythonImageService.process(rawImage, task.getOriginalFilename(), task.getStrategy(), task.getPrivacyLevel(),
+                            task.getId(), task.getProgressToken())
             );
             JsonNode metrics = result.path("metrics");
             String appliedStrategy = result.path("strategy").asText(task.getStrategy());
@@ -88,9 +89,34 @@ public class TaskService {
                     privacyEvaluation.path("detectedFacesAfter").asInt(),
                     privacyEvaluation.path("detectionSuppressionRate").asDouble()
             );
+            task.setProgressEvents(findEntity(task.getId()).getProgressEvents());
             repository.save(task);
         } catch (Exception ex) {
             throw new TaskRunException(userMessage(ex), ex);
+        }
+    }
+
+    public synchronized void appendProgress(long id, String token, JsonNode event) {
+        ProcessingTask task = findEntity(id);
+        if (token == null || !java.security.MessageDigest.isEqual(
+                task.getProgressToken().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                token.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+            throw new com.xyfxhwys.faceprivacy.auth.UnauthorizedException("invalid progress token");
+        }
+        try {
+            var existing = objectMapper.readTree(task.getProgressEvents());
+            var updated = objectMapper.createArrayNode();
+            existing.forEach(updated::add);
+            String message = event.path("message").asText("任务步骤已更新");
+            var safeEvent = objectMapper.createObjectNode();
+            safeEvent.put("phase", event.path("phase").asText("working"));
+            safeEvent.put("message", message.substring(0, Math.min(200, message.length())));
+            safeEvent.put("time", java.time.Instant.now().toString());
+            updated.add(safeEvent);
+            task.setProgressEvents(objectMapper.writeValueAsString(updated));
+            repository.save(task);
+        } catch (IOException ex) {
+            throw new IllegalStateException("failed to append task event", ex);
         }
     }
 

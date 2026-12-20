@@ -21,13 +21,17 @@ public class PythonImageService {
 
     public String process(MultipartFile file, String strategy, String privacyLevel) {
         try {
-            return process(file.getBytes(), file.getOriginalFilename(), strategy, privacyLevel);
+            return process(file.getBytes(), file.getOriginalFilename(), strategy, privacyLevel, 0, "");
         } catch (IOException ex) {
             throw new IllegalStateException("failed to read uploaded file", ex);
         }
     }
 
     public String process(byte[] bytes, String filename, String strategy, String privacyLevel) {
+        return process(bytes, filename, strategy, privacyLevel, 0, "");
+    }
+
+    public String process(byte[] bytes, String filename, String strategy, String privacyLevel, long taskId, String progressToken) {
         var resource = new ByteArrayResource(bytes) {
             @Override
             public String getFilename() {
@@ -38,6 +42,8 @@ public class PythonImageService {
         body.add("file", resource);
         body.add("strategy", strategy);
         body.add("privacy_level", privacyLevel);
+        body.add("task_id", String.valueOf(taskId));
+        body.add("progress_token", progressToken);
         return restClient.post()
                 .uri("/api/v1/process")
                 .contentType(MediaType.MULTIPART_FORM_DATA)

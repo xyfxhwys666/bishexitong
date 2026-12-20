@@ -29,7 +29,7 @@ def parse_decision(content):
     return decision
 
 
-def run_model_agent(original, faces, quality, privacy_level):
+def run_model_agent(original, faces, quality, privacy_level, progress_callback=None):
     from langchain.agents import create_agent
     from langchain_core.tools import tool
     from langchain_openai import ChatOpenAI
@@ -42,6 +42,13 @@ def run_model_agent(original, faces, quality, privacy_level):
         if time.monotonic() > deadline:
             raise TimeoutError('agent budget exhausted')
         trace.append(dict(action=action, thought='工具执行记录（非模型内部思维）', observation=observation))
+        if progress_callback:
+            descriptions = {
+                'inspect_scene': 'Agent调用场景检查工具，读取人数、尺寸与质量统计',
+                'evaluate_candidate': f"Agent调用候选评价工具，已评估{observation.get('strategy', '策略')}",
+                'model_decision': f"Agent完成策略选择：{observation.get('strategy', '策略')}",
+            }
+            progress_callback({"phase": action, "message": descriptions.get(action, action)})
 
     @tool
     def inspect_scene() -> str:

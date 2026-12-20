@@ -327,12 +327,12 @@ def _build_result(
     }
 
 
-def process_image(raw: bytes, strategy: str, privacy_level: str) -> dict:
+def process_image(raw: bytes, strategy: str, privacy_level: str, progress_callback=None) -> dict:
     started = time.perf_counter()
     if strategy == "auto":
         from .agent import process_with_agent
 
-        return process_with_agent(raw, privacy_level, started)
+        return process_with_agent(raw, privacy_level, started, progress_callback)
     if strategy not in STRATEGIES:
         raise ValueError(f"unsupported strategy: {strategy}")
     if privacy_level not in PRIVACY_LEVELS:
@@ -341,7 +341,12 @@ def process_image(raw: bytes, strategy: str, privacy_level: str) -> dict:
     faces = detect_faces(original)
     if not faces:
         raise ValueError("no face detected")
+    if progress_callback:
+        progress_callback({"phase": "detect", "message": f"人脸检测完成，候选复核后保留 {len(faces)} 张"})
+        progress_callback({"phase": "apply", "message": f"按{privacy_level}等级应用{strategy}策略"})
     processed = apply_strategy(original, faces, strategy, privacy_level)
+    if progress_callback:
+        progress_callback({"phase": "evaluate", "message": "脱敏完成，正在计算全图与人脸区域指标"})
     return _build_result(
         original,
         processed,

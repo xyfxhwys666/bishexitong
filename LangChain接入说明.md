@@ -2,6 +2,8 @@
 
 2026-12-12：DeepSeek deepseek-chat真实调用通过，inspect_scene、evaluate_candidate、model_decision均执行，agent_runtime记录mode=langchain、fallback=false。7个Python测试通过。单图联调不代表完整测试集效果。
 
+任务详情返回progressEvents数组，前端轮询并展示来自Python实际执行节点的事件。模型调用等待阶段只有等待状态；模型返回后记录实际工具名和简短执行说明。回调令牌用于任务级校验，不出现在URL。已使用多人脸素材任务做端到端验证，观察到检测、质量分析、工具调用、候选评价及最终策略事件。
+
 服务启动自动读取python-service/.env，系统环境变量优先。该文件已被Git忽略，切勿提交密钥。离线实验默认不读取它，避免批量测试意外产生模型费用。可用scripts/verify_agent.py对一张本地图片执行受限在线验证。
 
 ## 运行配置

@@ -24,7 +24,7 @@ def _choose_strategy(face_count: int, quality_level: str, privacy_level: str) ->
     return "mosaic", "standard privacy level uses a balanced pixelation strategy"
 
 
-def process_with_agent(raw: bytes, privacy_level: str, started: float) -> dict:
+def process_with_agent(raw: bytes, privacy_level: str, started: float, progress_callback=None) -> dict:
     if privacy_level not in PRIVACY_LEVELS:
         raise ValueError(f"unsupported privacy level: {privacy_level}")
 
@@ -33,6 +33,8 @@ def process_with_agent(raw: bytes, privacy_level: str, started: float) -> dict:
     faces = detect_faces(original)
     if not faces:
         raise ValueError("no face detected")
+    if progress_callback:
+        progress_callback({"phase": "detect", "message": f"多尺度检测完成，复核后保留 {len(faces)} 张人脸候选"})
     trace.append({
         "step": 1,
         "thought": "I need the protected regions before selecting a strategy.",
@@ -41,6 +43,8 @@ def process_with_agent(raw: bytes, privacy_level: str, started: float) -> dict:
     })
 
     quality = assess_quality(original)
+    if progress_callback:
+        progress_callback({"phase": "assess", "message": f"质量统计完成：{quality['level']}，正在选择工具调用路径"})
     trace.append({
         "step": 2,
         "thought": "I will inspect image quality because aggressive processing is safer for poor-quality input.",
@@ -52,7 +56,9 @@ def process_with_agent(raw: bytes, privacy_level: str, started: float) -> dict:
     if os.getenv('AGENT_MODE', 'rules') == 'langchain':
         try:
             from .model_agent import run_model_agent
-            selected, processed, tool_trace = run_model_agent(original, faces, quality, privacy_level)
+            if progress_callback:
+                progress_callback({"phase": "model", "message": "正在向模型发送场景统计并等待工具调用结果；图片本身留在本机"})
+            selected, processed, tool_trace = run_model_agent(original, faces, quality, privacy_level, progress_callback)
             trace.extend(tool_trace)
             for index, step in enumerate(trace, 1):
                 step['step'] = index
@@ -74,6 +80,8 @@ def process_with_agent(raw: bytes, privacy_level: str, started: float) -> dict:
     })
 
     processed = apply_strategy(original, faces, selected, privacy_level)
+    if progress_callback:
+        progress_callback({"phase": "apply", "message": f"规则选择{selected}策略，正在处理 {len(faces)} 张人脸候选"})
     trace.append({
         "step": 4,
         "thought": "I will apply the selected strategy only to detected face regions.",
@@ -90,6 +98,8 @@ def process_with_agent(raw: bytes, privacy_level: str, started: float) -> dict:
         started,
         trace,
     )
+    if progress_callback:
+        progress_callback({"phase": "evaluate", "message": "脱敏完成，正在计算质量与辅助隐私指标"})
     trace.append({
         "step": 5,
         "thought": "I will evaluate the output before returning it.",

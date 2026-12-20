@@ -125,6 +125,12 @@ const agentTrace = computed(() => {
   }
 })
 
+const progressEvents = computed(() => {
+  const raw = result.value?.progressEvents
+  if (!raw) return []
+  try { return Array.isArray(raw) ? raw : JSON.parse(raw) } catch { return [] }
+})
+
 const agentRuntime = computed(() => {
   const runtime = agentTrace.value.find(step => step.action === 'agent_runtime')?.observation
   if (!runtime) return null
@@ -787,7 +793,11 @@ onUnmounted(() => { stopPolling(); releasePreviews(); window.clearInterval(activ
           <div v-if="result.strategy === 'auto' && result.status !== 'FAILED'" class="agent-live" aria-live="polite">
             <div class="agent-live-title"><i></i><strong>{{ result.status === 'QUEUED' ? '等待处理资源' : 'Agent 正在处理任务' }}</strong><span>{{ processingSeconds }} 秒</span></div>
             <p>{{ result.status === 'QUEUED' ? '任务已加入队列，等待后台执行。' : '正在进行本地图像分析与受限工具调用，完成后将返回实际执行记录。' }}</p>
-            <div class="activity-shimmer"></div><small>当前显示任务状态与等待时间，不表示模型内部思维或具体工具的实时进度。</small>
+            <div class="activity-shimmer"></div>
+            <ol v-if="progressEvents.length" class="live-event-list">
+              <li v-for="(event, index) in progressEvents" :key="`${event.time}-${index}`"><span>{{ new Date(event.time).toLocaleTimeString('zh-CN', { hour12: false }) }}</span>{{ event.message }}</li>
+            </ol>
+            <small>步骤来自实际执行事件；模型响应期间显示等待状态，不展示或伪造内部思维。</small>
           </div>
           <p v-if="result.errorMessage" class="progress-error">{{ result.errorMessage }}</p>
           <p v-if="result.status === 'FAILED'">请重新选择图片提交任务。</p>

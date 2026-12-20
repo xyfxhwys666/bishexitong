@@ -107,6 +107,13 @@ public class TaskController {
         return java.util.Map.of("imageBase64", task.getOriginalImageBase64() == null ? "" : task.getOriginalImageBase64());
     }
 
+    @PostMapping("/{id}/progress")
+    public ResponseEntity<Void> progress(@PathVariable long id,
+            @org.springframework.web.bind.annotation.RequestBody com.fasterxml.jackson.databind.JsonNode payload) {
+        taskService.appendProgress(id, payload.path("token").asText(""), payload.path("event"));
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{id}/retry")
     public ResponseEntity<TaskSummary> retry(@PathVariable long id, HttpServletRequest request) {
         AuthSessionService.Session session = authSessionService.require(request);
