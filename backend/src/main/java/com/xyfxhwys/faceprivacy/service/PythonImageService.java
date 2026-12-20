@@ -4,6 +4,7 @@ import java.io.IOException;
 
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -44,11 +45,19 @@ public class PythonImageService {
         body.add("privacy_level", privacyLevel);
         body.add("task_id", String.valueOf(taskId));
         body.add("progress_token", progressToken);
-        return restClient.post()
+        byte[] responseBytes = restClient.post()
                 .uri("/api/v1/process")
                 .contentType(MediaType.MULTIPART_FORM_DATA)
+                .accept(MediaType.APPLICATION_JSON)
                 .body(body)
                 .retrieve()
-                .body(String.class);
+                .onStatus(HttpStatusCode::isError, (request, response) -> {
+                    byte[] errorBody = response.getBody().readAllBytes();
+                    String message = new String(errorBody, java.nio.charset.StandardCharsets.UTF_8);
+                    throw new IllegalStateException("Python图像服务返回HTTP " + response.getStatusCode().value()
+                            + (message.isBlank() ? "" : ": " + message.substring(0, Math.min(300, message.length()))));
+                })
+                .body(byte[].class);
+        return responseBytes == null ? "" : new String(responseBytes, java.nio.charset.StandardCharsets.UTF_8);
     }
 }
